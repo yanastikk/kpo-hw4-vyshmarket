@@ -1,0 +1,76 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: market
+      RABBITMQ_DEFAULT_PASS: market
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbit_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  orders:
+    build:
+      context: .
+      dockerfile: orders/Dockerfile
+    environment:
+      DB_PATH: /data/orders.db
+      AMQP_URL: amqp://market:market@rabbitmq:5672/%2F
+    volumes:
+      - orders_data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  payments:
+    build:
+      context: .
+      dockerfile: payments/Dockerfile
+    environment:
+      DB_PATH: /data/payments.db
+      AMQP_URL: amqp://market:market@rabbitmq:5672/%2F
+    volumes:
+      - payments_data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    environment:
+      ORDERS_URL: http://orders:8000
+      PAYMENTS_URL: http://payments:8000
+    ports:
+      - "127.0.0.1:8080:8000"
+    depends_on:
+      orders:
+        condition: service_started
+      payments:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  rabbit_data:
+  orders_data:
+  payments_data:
